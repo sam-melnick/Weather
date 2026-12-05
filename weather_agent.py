@@ -2,7 +2,8 @@
 """
 Daily Weather Agent for Kids
 Fetches weather from Open-Meteo (primary) + NOAA (fallback/enrichment) for
-Watertown MA & Naples ME, generates a colorful kid-friendly HTML page, and
+Watertown MA, Naples ME & Waterville Valley NH (plus its ski
+trail report), generates a colorful kid-friendly HTML page, and
 optionally pushes it to GitHub Pages.
 
 Push model
@@ -38,7 +39,13 @@ ET = ZoneInfo("America/New_York")
 LOCATIONS = [
     {"name": "Watertown", "state": "MA", "lat": 42.3709, "lon": -71.1828, "emoji": "🏙️"},
     {"name": "Naples", "state": "ME", "lat": 43.9590, "lon": -70.5878, "emoji": "🌲"},
+    {"name": "Waterville Valley", "state": "NH", "lat": 43.9655, "lon": -71.5260, "emoji": "⛷️",
+     "ski_report_url": "https://features.waterville.com/propsnow/report/print/"},
 ]
+
+# Generic client name (no personal email). NOAA asks for an app name + contact
+# URL in the User-Agent; the repo link serves as the contact.
+USER_AGENT = "ZeeWeatherKidsPage/1.0 (+https://github.com/sam-melnick/Weather)"
 
 GITHUB_OWNER = "sam-melnick"
 GITHUB_REPO = "Weather"
@@ -81,7 +88,7 @@ def fetch_json(url, headers=None, retries=3, retry_delay=5):
     """Fetch a URL and return parsed JSON. Retries on 5xx errors and timeouts."""
     for attempt in range(1, retries + 1):
         req = urllib.request.Request(url)
-        req.add_header("User-Agent", "WeatherAgentForKids/1.0 (samelnick@gmail.com)")
+        req.add_header("User-Agent", USER_AGENT)
         if headers:
             for k, v in headers.items():
                 req.add_header(k, v)
@@ -297,7 +304,7 @@ def _weather_flags(codes):
     return rain, snow, storm
 
 
-def get_outfit_suggestion(temp_f, lunch_code, day_codes=None, month=None):
+def get_outfit_suggestion(temp_f, lunch_code, day_codes=None, month=None, include_temp=True):
     """
     Kid-friendly outfit suggestion.
 
@@ -316,24 +323,25 @@ def get_outfit_suggestion(temp_f, lunch_code, day_codes=None, month=None):
     sunscreen_season = 4 <= month <= 10
 
     suggestions = []
+    temp_tips = suggestions if include_temp else []
 
     # "Runs cold" bands: cut points shifted up ~5°F vs a neutral scale.
     if temp_f <= 25:
-        suggestions.append("🧥 SUPER cold! Wear your big coat, snow pants, hat, gloves, and boots!")
+        temp_tips.append("🧥 SUPER cold! Wear your big coat, snow pants, hat, gloves, and boots!")
     elif temp_f <= 37:
-        suggestions.append("🧥 Freezing out! Wear your winter coat, hat, and gloves!")
+        temp_tips.append("🧥 Freezing out! Wear your winter coat, hat, and gloves!")
     elif temp_f <= 50:
-        suggestions.append("🧶 Chilly! Wear a warm jacket. A hat is a good idea too!")
+        temp_tips.append("🧶 Chilly! Wear a warm jacket. A hat is a good idea too!")
     elif temp_f <= 60:
-        suggestions.append("🧥 A bit cool. A hoodie or medium jacket is perfect!")
+        temp_tips.append("🧥 A bit cool. A hoodie or medium jacket is perfect!")
     elif temp_f <= 70:
-        suggestions.append("👕 Nice out! Long sleeves or a light jacket!")
+        temp_tips.append("👕 Nice out! Long sleeves or a light jacket!")
     elif temp_f <= 80:
-        suggestions.append("😎 T-shirt weather! Feels great outside!")
+        temp_tips.append("😎 T-shirt weather! Feels great outside!")
     elif temp_f <= 90:
-        suggestions.append("🩳 Shorts and t-shirt day!")
+        temp_tips.append("🩳 Shorts and t-shirt day!")
     else:
-        suggestions.append("🥵 SO hot! Wear light clothes. Drink lots of water!")
+        temp_tips.append("🥵 SO hot! Wear light clothes. Drink lots of water!")
 
     if rain:
         suggestions.append("☔ Bring your rain jacket and rain boots!")
@@ -349,6 +357,147 @@ def get_outfit_suggestion(temp_f, lunch_code, day_codes=None, month=None):
 
     return " ".join(suggestions)
 
+
+
+# ─── Picture outfit for Watertown (Dad's rules) ─────────────────────────────
+#
+# Inputs:  "morning" = the COLDER of the 7 AM and 8 AM temps (bus-stop time)
+#          "high"    = today's high
+#
+#                     | high < 60          | high 60-69         | high 70+
+#   morning < 45      | shirt+sweat+pants  | shirt+sweat+pants  | tee+shorts+sweat (layer)
+#   morning 45-54     | long sleeve+pants  | long sleeve+pants  | tee+shorts+sweat (layer)
+#   morning 55+       | long sleeve+pants  | long sleeve+pants  | tee+shorts
+#
+# Words are kept at an early-1st-grade level: 3-5 words per picture.
+
+OUTFIT_SVGS = {
+    "tshirt": (
+        '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M30 15 L14 24 L4 44 L19 52 L27 40 L27 90 L73 90 '
+        'L73 40 L81 52 L96 44 L86 24 L70 15 Q50 30 30 15 Z" fill="#42a5f5" stroke="#263238" stroke-width="3" '
+        'stroke-linejoin="round"/></svg>'
+    ),
+    "longsleeve": (
+        '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M30 15 L14 24 L5 84 L19 87 L27 46 L27 90 L73 90 '
+        'L73 46 L81 87 L95 84 L86 24 L70 15 Q50 30 30 15 Z" fill="#66bb6a" stroke="#263238" stroke-width="3" '
+        'stroke-linejoin="round"/><path d="M6 76 L20 79 M94 76 L80 79" stroke="#263238" stroke-width="3"/></svg>'
+    ),
+    "sweatshirt": (
+        '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M33 17 Q50 -2 67 17" fill="#7e57c2" stroke="#263238" '
+        'stroke-width="3"/><path d="M30 15 L14 24 L5 84 L19 87 L27 46 L27 90 L73 90 L73 46 L81 87 L95 84 L86 24 '
+        'L70 15 Q50 30 30 15 Z" fill="#7e57c2" stroke="#263238" stroke-width="3" stroke-linejoin="round"/>'
+        '<path d="M38 64 L62 64 L67 82 L33 82 Z" fill="#673ab7" stroke="#263238" stroke-width="2.5" '
+        'stroke-linejoin="round"/><path d="M27 84 L73 84 M6 76 L20 79 M94 76 L80 79" stroke="#263238" '
+        'stroke-width="3"/><path d="M45 24 L44 38 M55 24 L56 38" stroke="#fff" stroke-width="2.5" '
+        'stroke-linecap="round"/></svg>'
+    ),
+    "pants": (
+        '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M26 8 L74 8 L80 95 L57 95 L50 38 L43 95 L20 95 Z" '
+        'fill="#3f51b5" stroke="#263238" stroke-width="3" stroke-linejoin="round"/><path d="M27 17 L73 17" '
+        'stroke="#263238" stroke-width="3"/><circle cx="50" cy="12.5" r="2" fill="#ffd54f"/></svg>'
+    ),
+    "shorts": (
+        '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M22 22 L78 22 L86 72 L57 75 L50 46 L43 75 L14 72 Z" '
+        'fill="#26a69a" stroke="#263238" stroke-width="3" stroke-linejoin="round"/><path d="M23 31 L77 31" '
+        'stroke="#263238" stroke-width="3"/></svg>'
+    ),
+}
+
+OUTFIT_WORDS = {
+    "tshirt": "Put on a T&#8209;shirt.",
+    "longsleeve": "Put on long sleeves.",
+    "sweatshirt": "Put on a sweatshirt.",
+    "sweatshirt_layer": "Sweatshirt now. Off later.",
+    "pants": "Put on your pants.",
+    "shorts": "Put on your shorts.",
+}
+
+
+def get_morning_and_high(data):
+    """Return (morning_temp, high_temp) for today, or None for missing values.
+
+    morning = colder of the 7 AM and 8 AM hourly temps (falls back to the
+    morning block low, then the current temp). high = today's forecast high
+    (falls back to the warmest hourly temp)."""
+    hourly = data.get("hourly", []) or []
+    am = [h["temp"] for h in hourly if h.get("hour") in (7, 8) and h.get("temp") is not None]
+    if am:
+        morning = min(am)
+    else:
+        morning = (data.get("periods", {}).get("morning") or {}).get("temp_low")
+        if morning is None:
+            morning = data.get("current_temp")
+
+    high = None
+    today = datetime.now(ET).strftime("%Y-%m-%d")
+    seven = data.get("seven_day", []) or []
+    if seven and seven[0].get("date") == today:
+        high = seven[0].get("high")
+    if high is None:
+        temps = [h["temp"] for h in hourly if h.get("temp") is not None]
+        high = max(temps) if temps else None
+    return morning, high
+
+
+def pick_picture_outfit(morning, high):
+    """Apply Dad's rules. Returns (headline, [(svg_key, words), ...])."""
+    if morning is None and high is None:
+        return None, []
+    if morning is None:
+        morning = high
+    if high is None:
+        high = morning
+
+    if high >= 70:
+        if morning < 55:
+            return "Cold now. Warm later.", [
+                ("tshirt", OUTFIT_WORDS["tshirt"]),
+                ("shorts", OUTFIT_WORDS["shorts"]),
+                ("sweatshirt", OUTFIT_WORDS["sweatshirt_layer"]),
+            ]
+        return "It will be warm!", [
+            ("tshirt", OUTFIT_WORDS["tshirt"]),
+            ("shorts", OUTFIT_WORDS["shorts"]),
+        ]
+    if morning < 45:
+        return "It is cold today.", [
+            ("tshirt", OUTFIT_WORDS["tshirt"]),
+            ("sweatshirt", OUTFIT_WORDS["sweatshirt"]),
+            ("pants", OUTFIT_WORDS["pants"]),
+        ]
+    return "It is cool today.", [
+        ("longsleeve", OUTFIT_WORDS["longsleeve"]),
+        ("pants", OUTFIT_WORDS["pants"]),
+    ]
+
+
+def picture_outfit_html(data, extra_tips=""):
+    """Big picture 'What to Wear' box (used for Watertown)."""
+    morning, high = get_morning_and_high(data)
+    headline, items = pick_picture_outfit(morning, high)
+    if not items:
+        return ""
+    cards = ""
+    for n, (key, words) in enumerate(items, 1):
+        cards += f"""
+                    <div class="wear-item">
+                        <div class="wear-num">{n}</div>
+                        <div class="wear-pic">{OUTFIT_SVGS[key]}</div>
+                        <div class="wear-words">{words}</div>
+                    </div>"""
+    temps_line = ""
+    if morning is not None and high is not None:
+        temps_line = f'<div class="wear-temps">🌅 Morning {morning}° &nbsp;·&nbsp; ☀️ High {high}°</div>'
+    tips_html = f'<div class="wear-tips">{extra_tips}</div>' if extra_tips else ""
+    return f"""
+            <div class="wear-section">
+                <div class="wear-label">👕 What to Wear</div>
+                <div class="wear-headline">{headline}</div>
+                {temps_line}
+                <div class="wear-grid">{cards}
+                </div>
+                {tips_html}
+            </div>"""
 
 # ─── Fun-fact selection (day-stable + weather-matched) ───────────────────────
 
@@ -398,12 +547,38 @@ def _theme_pool(theme):
     return [f for f in FUN_FACTS if any(k in f.lower() for k in keywords)]
 
 
+
+# ─── Christmas season (Dec 1-25, turns itself off on Dec 26) ────────────────
+
+CHRISTMAS_FACTS = [
+    "Snowflakes almost always have 6 sides or 6 points! ❄️",
+    "Reindeer fur is hollow inside. It traps warm air like a coat! 🦌",
+    "Reindeer eyes are gold in summer and turn blue in winter! 🦌",
+    "In Australia, Christmas comes in summer. Lots of families go to the beach! 🏖️",
+    "In Minecraft, you make a snow golem with 2 snow blocks and a pumpkin! ☃️",
+    "In Minecraft, snow golems melt in hot places like the desert! 🏜️",
+    "Snow looks white, but each tiny snowflake is clear like ice! ❄️",
+    "A white Christmas means there is snow on the ground on Christmas Day! ⛄",
+    "Fresh snow is mostly air. That is why it is so fluffy and quiet! 🤫",
+    "Pine trees stay green all winter. Their needles have a waxy coat! 🎄",
+    "Icicles grow when snow melts in the sun and freezes again at night! 🧊",
+    "In Minecraft, polar bears live in snowy biomes. Real ones live near the North Pole! 🐻‍❄️",
+]
+
+
+def is_christmas_season(when):
+    return when.month == 12 and when.day <= 25
+
+
 def pick_fun_fact(locations_data, when):
     """
     Choose the 'Cool Fact of the Day'. Weather-matched when possible, and
     day-stable: seeded by the date so the morning and midday runs agree.
     """
-    pool = _theme_pool(_day_theme(locations_data)) or FUN_FACTS
+    if is_christmas_season(when):
+        pool = CHRISTMAS_FACTS
+    else:
+        pool = _theme_pool(_day_theme(locations_data)) or FUN_FACTS
     rng = random.Random(when.strftime("%Y-%m-%d"))
     return rng.choice(pool)
 
@@ -750,6 +925,182 @@ def blend_forecasts(open_meteo, noaa):
     return blended
 
 
+
+# ─── Ski report (Waterville Valley) ──────────────────────────────────────────
+#
+# Reads the resort's printable snow report (plain server-rendered HTML).
+# Everything here is best-effort: if the page can't be fetched or its layout
+# changes, the card just says the trail report isn't available. It never blocks
+# the rest of the page from updating.
+
+import html as _html
+import re as _re
+
+SKI_LEVELS = [
+    # (section title on the resort page, kid label, symbol)
+    ("Easiest", "Green", "🟢"),
+    ("More Difficult", "Blue", "🟦"),
+    ("Most Difficult", "Black", "◆"),
+    ("Expert Only", "Double black", "◆◆"),
+]
+
+
+def fetch_text(url, retries=3, retry_delay=5):
+    """Fetch a URL and return its text, or None. Retries on 5xx and timeouts."""
+    for attempt in range(1, retries + 1):
+        req = urllib.request.Request(url)
+        req.add_header("User-Agent", USER_AGENT)
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                return resp.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as e:
+            if e.code >= 500 and attempt < retries:
+                time.sleep(retry_delay)
+                continue
+            print(f"  ⚠ Ski report HTTP {e.code} for {url}", file=sys.stderr)
+            return None
+        except Exception as e:
+            if attempt < retries:
+                time.sleep(retry_delay)
+                continue
+            print(f"  ⚠ Ski report failed for {url}: {e}", file=sys.stderr)
+            return None
+
+
+def _clean(text):
+    return _html.unescape(_re.sub(r"<[^>]+>", "", text)).strip()
+
+
+def _first_int(text):
+    m = _re.search(r"\d+", text or "")
+    return int(m.group()) if m else None
+
+
+def parse_ski_report(page):
+    """Parse the Waterville Valley printable report. Returns a dict or None."""
+    if not page or "SnowReport" not in page:
+        return None
+    page = _re.sub(r"<!--.*?-->", "", page, flags=_re.S)  # drop commented-out fields
+
+    measures = {}
+    for dt, dd in _re.findall(r"<dt>(.*?)</dt>\s*<dd>(.*?)</dd>", page, flags=_re.S):
+        measures[_clean(dt)] = _clean(dd)
+
+    # Trails, grouped by difficulty section
+    levels = {}
+    for section in page.split('SnowReport-section--trails')[1:]:
+        title_m = _re.search(r'SnowReport-section-title">\s*([^<]+)', section)
+        if not title_m:
+            continue
+        title = _clean(title_m.group(1))
+        arts = _re.findall(r'<article class="SnowReport-Trail[^"]*">(.*?)</article>', section, flags=_re.S)
+        open_n = sum(1 for a in arts if "pti-open" in a)
+        levels[title] = (open_n, len(arts))
+
+    lifts = _re.findall(r'<article class="SnowReport-Lift[^"]*">(.*?)</article>', page, flags=_re.S)
+    lifts_open_counted = sum(1 for a in lifts if "pti-open" in a)
+
+    counted_open = sum(levels.get(t, (0, 0))[0] for t, _, _ in SKI_LEVELS)
+    total_trails = sum(levels.get(t, (0, 0))[1] for t, _, _ in SKI_LEVELS)
+    if total_trails == 0:
+        return None  # layout changed; don't show made-up numbers
+
+    open_trails = _first_int(measures.get("Open Trails"))
+    if open_trails is None:
+        open_trails = counted_open
+    open_lifts = _first_int(measures.get("Open Lifts"))
+    if open_lifts is None:
+        open_lifts = lifts_open_counted
+
+    return {
+        "updated": measures.get("Updated", ""),
+        "open_trails": open_trails,
+        "total_trails": total_trails,
+        "levels": levels,
+        "open_lifts": open_lifts,
+        "total_lifts": len(lifts),
+        "base": measures.get("Base Depth", ""),
+        "new_snow": measures.get("Past 24 Hours", ""),
+    }
+
+
+def fetch_ski_report(url):
+    print("  Fetching ski report...", file=sys.stderr)
+    report = parse_ski_report(fetch_text(url))
+    if report:
+        print(f"  ✅ {report['open_trails']} of {report['total_trails']} trails open", file=sys.stderr)
+    else:
+        print("  ⚠ Ski report unavailable — card will say so.", file=sys.stderr)
+    return report
+
+
+def _tidy_inches(text):
+    """'0 - 0 in.' -> '0 in.'; '20 - 24 in.' stays."""
+    m = _re.match(r"\s*(\d+)\s*-\s*(\d+)\s*(.*)", text or "")
+    if m and m.group(1) == m.group(2):
+        return f"{m.group(1)} {m.group(3)}".strip()
+    return (text or "").strip()
+
+
+def ski_report_html(report, report_url, now):
+    """Kid-friendly 'Ski Report' box."""
+    if not report:
+        return f"""
+            <div class="ski-section">
+                <div class="ski-label">⛷️ Ski Report</div>
+                <div class="ski-none">No trail report right now.</div>
+                <a class="ski-link" href="{report_url}">See the ski report</a>
+            </div>"""
+
+    n, total = report["open_trails"], report["total_trails"]
+    if n == 0:
+        headline = "No trails open today."
+    elif n == 1:
+        headline = "1 trail is open!"
+    else:
+        headline = f"{n} trails are open!"
+
+    level_cells = ""
+    for title, kid_label, symbol in SKI_LEVELS:
+        o, t = report["levels"].get(title, (0, 0))
+        if t == 0:
+            continue
+        dim = " ski-level--none" if o == 0 else ""
+        level_cells += f"""
+                    <div class="ski-level{dim}">
+                        <div class="ski-sym ski-sym--{kid_label.split()[0].lower()}">{symbol}</div>
+                        <div class="ski-level-num">{o}</div>
+                        <div class="ski-level-name">{kid_label}</div>
+                    </div>"""
+
+    facts = []
+    if report["total_lifts"]:
+        facts.append(f"🚡 {report['open_lifts']} of {report['total_lifts']} lifts open")
+    if report["base"]:
+        facts.append(f"📏 Snow base: {_tidy_inches(report['base'])}")
+    if report["new_snow"]:
+        facts.append(f"❄️ New snow: {_tidy_inches(report['new_snow'])}")
+    facts_html = "".join(f"<div>{f}</div>" for f in facts)
+
+    updated = report.get("updated", "")
+    stale_note = ""
+    today_label = f"{now.strftime('%B')} {now.day}, {now.year}"
+    if updated and today_label not in updated:
+        stale_note = '<div class="ski-stale">Today\'s report is not out yet. This is the last one.</div>'
+    updated_html = f'<div class="ski-updated">Resort report: {updated}</div>' if updated else ""
+
+    return f"""
+            <div class="ski-section">
+                <div class="ski-label">⛷️ Ski Report</div>
+                <div class="ski-headline">{headline}</div>
+                <div class="ski-sub">{n} of {total} trails</div>
+                <div class="ski-levels">{level_cells}
+                </div>
+                <div class="ski-facts">{facts_html}</div>
+                {stale_note}
+                {updated_html}
+            </div>"""
+
 # ─── HTML Generation ─────────────────────────────────────────────────────────
 
 def day_name(date_str):
@@ -813,6 +1164,11 @@ def should_alert(seven_day):
 def generate_html(locations_data, generated_time):
     """Generate the full kid-friendly HTML page."""
     fact = pick_fun_fact(locations_data, generated_time)
+    page_date = generated_time.strftime("%Y-%m-%d")
+    xmas = is_christmas_season(generated_time)
+    body_class = "xmas" if xmas else ""
+    title_icon = "🎄" if xmas else "🌤️"
+    fact_label = "🎁 Holiday Fact of the Day!" if xmas else "🧠 Cool Fact of the Day!"
     date_display = generated_time.strftime("%A, %B %d, %Y")
     time_display = generated_time.strftime("%I:%M %p")
     # Inject the Python WMO map into the client JS so the two never diverge.
@@ -824,9 +1180,13 @@ def generate_html(locations_data, generated_time):
         data = loc_info["data"]
 
         if not data:
+            ski_only = ""
+            if loc.get("ski_report_url"):
+                ski_only = ski_report_html(loc_info.get("ski"), loc["ski_report_url"], generated_time)
             location_cards += f"""
             <div class="location-card">
                 <h2>{loc['emoji']} {loc['name']}, {loc['state']}</h2>
+                {ski_only}
                 <p class="error">Couldn't fetch weather data. Try refreshing!</p>
             </div>"""
             continue
@@ -868,6 +1228,47 @@ def generate_html(locations_data, generated_time):
             day_codes=day_codes,
             month=generated_time.month,
         )
+
+        if loc["name"] == "Watertown":
+            tips = get_outfit_suggestion(
+                lunch_temp if isinstance(lunch_temp, (int, float)) else 50,
+                lunch_code,
+                day_codes=day_codes,
+                month=generated_time.month,
+                include_temp=False,
+            )
+            outfit_box = picture_outfit_html(data, extra_tips=tips)
+        else:
+            outfit_box = ""
+        if not outfit_box:
+            outfit_box = f"""
+            <div class="outfit-section">
+                <div class="outfit-label">👗 What to Wear</div>
+                <div class="outfit-text">{outfit}</div>
+            </div>"""
+
+        # Watertown's picture box goes at the top; other towns keep the
+        # original box in its original spot (below recess).
+        if loc["name"] == "Watertown":
+            top_outfit_box, bottom_outfit_box = outfit_box, ""
+        else:
+            top_outfit_box, bottom_outfit_box = "", outfit_box
+
+        # Recess box on school days only (Mon-Fri).
+        if generated_time.weekday() < 5:
+            recess_html = f"""
+            <div class="lunchtime-section">
+                <div class="lunch-label">🍕 Lunchtime / Recess (11:40am – 12pm)</div>
+                <div class="lunch-icon">{lunch_icon}</div>
+                <div class="lunch-temp">{lunch_display}</div>
+                <div class="lunch-desc">{lunch_desc}</div>
+            </div>"""
+        else:
+            recess_html = ""
+
+        ski_box = ""
+        if loc.get("ski_report_url"):
+            ski_box = ski_report_html(loc_info.get("ski"), loc["ski_report_url"], generated_time)
 
         periods_html = ""
         period_labels = {
@@ -989,20 +1390,15 @@ def generate_html(locations_data, generated_time):
         location_cards += f"""
         <div class="location-card">
             <h2>{loc['emoji']} {loc['name']}, {loc['state']}</h2>
+            {ski_box}
+            {top_outfit_box}
 
             {current_html}
 
-            <div class="lunchtime-section">
-                <div class="lunch-label">🍕 Lunchtime / Recess (11:40am – 12pm)</div>
-                <div class="lunch-icon">{lunch_icon}</div>
-                <div class="lunch-temp">{lunch_display}</div>
-                <div class="lunch-desc">{lunch_desc}</div>
-            </div>
+            {recess_html}
 
-            <div class="outfit-section">
-                <div class="outfit-label">👗 What to Wear</div>
-                <div class="outfit-text">{outfit}</div>
-            </div>
+
+            {bottom_outfit_box}
 
             <div class="periods-section">
                 <h3>Today's Forecast</h3>
@@ -1064,7 +1460,24 @@ def generate_html(locations_data, generated_time):
         }}
         .fun-fact .label {{ font-weight: 700; font-size: 1.1em; margin-bottom: 8px; }}
         .fun-fact .fact-text {{ font-size: 1.05em; line-height: 1.8; }}
+        .stale-banner {{
+            background: #fff176; color: #b71c1c; border: 5px solid #f57f17; border-radius: 4px;
+            text-align: center; font-weight: 700; font-size: 1.6em; padding: 16px; margin-bottom: 18px;
+        }}
+        .stale-banner[hidden] {{ display: none; }}
         .location-card {{ background: #fff8f0; border-radius: 4px; padding: 24px; margin-bottom: 24px; }}
+        /* ── Christmas season (Dec 1-25). Static decorations only, no motion. ── */
+        body.xmas {{ background: linear-gradient(180deg, #8e0000 0%, #b71c1c 35%, #1b5e20 100%); }}
+        .xmas .header h1 {{ font-size: 2.1em; }}
+        .xmas .fun-fact {{ background: #2e7d32; }}
+        .xmas .location-card {{
+            border-top: 12px solid transparent;
+            border-image: repeating-linear-gradient(45deg, #d32f2f 0 14px, #ffffff 14px 28px) 12;
+        }}
+        .xmas .location-card h2 {{ border-bottom-color: #2e7d32; }}
+        .xmas .header::before {{
+            content: "❄️  ⭐  ❄️"; display: block; font-size: 1.1em; letter-spacing: 0.6em; opacity: 0.9;
+        }}
         .location-card h2 {{
             font-size: 1.4em; margin-bottom: 16px; color: #b71c1c;
             border-bottom: 4px solid #d32f2f; padding-bottom: 10px;
@@ -1095,6 +1508,44 @@ def generate_html(locations_data, generated_time):
         }}
         .outfit-label {{ font-weight: 700; font-size: 1.1em; margin-bottom: 8px; color: #e65100; }}
         .outfit-text {{ font-size: 1.05em; line-height: 1.8; color: #4e342e; }}
+        .wear-section {{
+            background: #fff3e0; border: 4px solid #ff9800; border-radius: 4px;
+            padding: 18px 20px; margin-bottom: 18px; text-align: center;
+        }}
+        .wear-label {{ font-weight: 700; font-size: 1.2em; color: #e65100; }}
+        .wear-headline {{ font-size: 1.9em; font-weight: 700; color: #b71c1c; margin: 6px 0 2px; }}
+        .wear-temps {{ font-size: 1em; color: #5d4037; margin-bottom: 12px; }}
+        .wear-grid {{ display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }}
+        .wear-item {{
+            position: relative; background: white; border: 3px solid #ffcc80; border-radius: 4px;
+            padding: 12px 10px 14px; width: 190px;
+        }}
+        .wear-num {{
+            position: absolute; top: 6px; left: 8px; width: 34px; height: 34px; line-height: 34px;
+            border-radius: 50%; background: #e65100; color: white; font-weight: 700; font-size: 1.1em;
+        }}
+        .wear-pic svg {{ width: 120px; height: 120px; display: block; margin: 0 auto 8px; }}
+        .wear-words {{ font-size: 1.25em; font-weight: 700; color: #3e2723; line-height: 1.5; word-spacing: 0.12em; }}
+        .wear-tips {{ font-size: 1em; color: #4e342e; line-height: 1.7; margin-top: 14px; }}
+        .ski-section {{
+            background: linear-gradient(135deg, #e1f5fe 0%, #b3e5fc 100%); border: 4px solid #0288d1;
+            border-radius: 4px; padding: 18px 20px; margin-bottom: 18px; text-align: center;
+        }}
+        .ski-label {{ font-weight: 700; font-size: 1.2em; color: #01579b; }}
+        .ski-headline {{ font-size: 2em; font-weight: 700; color: #0d47a1; margin: 6px 0 0; }}
+        .ski-sub {{ font-size: 1.05em; color: #37474f; margin-bottom: 12px; }}
+        .ski-none {{ font-size: 1.2em; color: #37474f; margin: 8px 0; }}
+        .ski-levels {{ display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-bottom: 12px; }}
+        .ski-level {{ background: white; border: 3px solid #81d4fa; border-radius: 4px; padding: 8px 4px; width: 96px; box-sizing: border-box; }}
+        .ski-level--none {{ opacity: 0.55; }}
+        .ski-sym {{ font-size: 1.7em; line-height: 1.2; }}
+        .ski-sym--black, .ski-sym--double {{ color: #111; }}
+        .ski-level-num {{ font-size: 1.8em; font-weight: 700; color: #0d47a1; }}
+        .ski-level-name {{ font-size: 0.95em; color: #37474f; }}
+        .ski-facts {{ font-size: 1.05em; color: #263238; line-height: 1.8; }}
+        .ski-stale {{ font-size: 0.95em; color: #bf360c; margin-top: 8px; }}
+        .ski-updated {{ font-size: 0.85em; color: #546e7a; margin-top: 8px; }}
+        .ski-link {{ color: #01579b; font-size: 1em; }}
         .hourly-section {{ margin-bottom: 18px; }}
         .hourly-section h3 {{ font-size: 1.2em; color: #c62828; margin-bottom: 12px; }}
         .hourly-scroll {{
@@ -1152,19 +1603,27 @@ def generate_html(locations_data, generated_time):
             .seven-day-grid {{ grid-template-columns: repeat(3, 1fr); }}
             .periods-grid {{ grid-template-columns: 1fr; }}
             .lunch-temp {{ font-size: 2.8em; }}
+            .wear-item {{ width: 46%; padding: 10px 6px 12px; }}
+            .wear-pic svg {{ width: 90px; height: 90px; }}
+            .wear-words {{ font-size: 1.1em; }}
+            .wear-headline {{ font-size: 1.6em; }}
         }}
     </style>
 </head>
-<body>
+<body class="{body_class}">
     <div class="container">
+        <div id="stale-banner" class="stale-banner" data-page-date="{page_date}" hidden>
+            ⚠️ This is old weather! Ask Dad. ⚠️
+        </div>
+
         <div class="header">
-            <h1>🌤️ Weather Report! 🌤️</h1>
+            <h1>{title_icon} Weather Report! {title_icon}</h1>
             <div class="date">{date_display}</div>
             <div class="updated">Updated at {time_display} ET</div>
         </div>
 
         <div class="fun-fact pixel-border">
-            <div class="label">🧠 Cool Fact of the Day!</div>
+            <div class="label">{fact_label}</div>
             <div class="fact-text">{fact}</div>
         </div>
 
@@ -1221,6 +1680,20 @@ def generate_html(locations_data, generated_time):
         }});
     }}
 
+    // Show a big warning if this page wasn't made today (Eastern time).
+    function checkStale() {{
+        var banner = document.getElementById('stale-banner');
+        if (!banner) return;
+        try {{
+            var today = new Intl.DateTimeFormat('en-CA', {{
+                timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit'
+            }}).format(new Date());
+            banner.hidden = (today === banner.getAttribute('data-page-date'));
+        }} catch (e) {{ banner.hidden = true; }}
+    }}
+
+    checkStale();
+    setInterval(checkStale, 15 * 60 * 1000);
     updateCurrentTemps();
     setInterval(updateCurrentTemps, 30 * 60 * 1000);
     </script>
@@ -1298,7 +1771,8 @@ def main():
         else:
             print("  ❌ No data available", file=sys.stderr)
 
-        locations_data.append({"location": loc, "data": blended})
+        ski = fetch_ski_report(loc["ski_report_url"]) if loc.get("ski_report_url") else None
+        locations_data.append({"location": loc, "data": blended, "ski": ski})
 
     # ── Quality gate: don't overwrite a good page with a broken one ──
     has_any_data = False
