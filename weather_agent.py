@@ -1101,6 +1101,82 @@ def ski_report_html(report, report_url, now):
                 {updated_html}
             </div>"""
 
+
+# ─── Boston sports: last night's final scores (ESPN public scoreboard) ───────
+#
+# One request per league for YESTERDAY's date (Eastern). Only finished games
+# are shown. If nothing was played (or ESPN can't be reached), the box falls
+# back to the fun fact, so it's never empty.
+
+from datetime import timedelta as _timedelta
+
+BOSTON_TEAMS = [
+    # (ESPN sport, league, team abbreviation, nickname, emoji)
+    ("football", "nfl", "NE", "Patriots", "🏈"),
+    ("basketball", "nba", "BOS", "Celtics", "🏀"),
+    ("hockey", "nhl", "BOS", "Bruins", "🏒"),
+    ("baseball", "mlb", "BOS", "Red Sox", "⚾"),
+]
+
+
+def _score_int(val):
+    if isinstance(val, dict):
+        val = val.get("value", val.get("displayValue"))
+    try:
+        return int(float(val))
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_team_games(scoreboard, abbr, nickname, emoji):
+    """Finished games for one team from an ESPN scoreboard response."""
+    games = []
+    for ev in (scoreboard or {}).get("events", []) or []:
+        comp = (ev.get("competitions") or [{}])[0]
+        status = (comp.get("status") or ev.get("status") or {}).get("type", {})
+        if not status.get("completed"):
+            continue
+        sides = comp.get("competitors") or []
+        us = next((c for c in sides if c.get("team", {}).get("abbreviation") == abbr), None)
+        them = next((c for c in sides if c is not us), None)
+        if not us or not them:
+            continue
+        our, their = _score_int(us.get("score")), _score_int(them.get("score"))
+        if our is None or their is None:
+            continue
+        opp = them.get("team", {}).get("shortDisplayName") or them.get("team", {}).get("name") or "other team"
+        result = "win" if our > their else "loss" if our < their else "tie"
+        games.append({"team": nickname, "emoji": emoji, "opp": opp,
+                      "us": our, "them": their, "result": result})
+    return games
+
+
+def fetch_boston_scores(when):
+    """Yesterday's finished Boston games across all four leagues."""
+    day = (when - _timedelta(days=1)).strftime("%Y%m%d")
+    print(f"\n🏆 Fetching Boston scores for {day}...", file=sys.stderr)
+    games = []
+    for sport, league, abbr, nickname, emoji in BOSTON_TEAMS:
+        url = f"https://site.api.espn.com/apis/site/v2/sports/{sport}/{league}/scoreboard?dates={day}"
+        data = fetch_json(url, retries=2, retry_delay=3)
+        found = parse_team_games(data, abbr, nickname, emoji) if data else []
+        games.extend(found)
+        for g in found:
+            print(f"  ✅ {g['team']} {g['us']}-{g['them']} vs {g['opp']}", file=sys.stderr)
+    if not games:
+        print("  (No Boston games last night — showing the fun fact.)", file=sys.stderr)
+    return games
+
+
+def score_line(g):
+    """Kid-friendly sentence, Boston's score first."""
+    score = f"{g['us']}–{g['them']}"
+    if g["result"] == "win":
+        return f"{g['emoji']} The {g['team']} beat the {g['opp']}, {score}! 🎉"
+    if g["result"] == "loss":
+        return f"{g['emoji']} The {g['team']} lost to the {g['opp']}, {score}."
+    return f"{g['emoji']} The {g['team']} tied the {g['opp']}, {score}."
+
 # ─── HTML Generation ─────────────────────────────────────────────────────────
 
 def day_name(date_str):
@@ -1161,7 +1237,7 @@ def should_alert(seven_day):
     return alerts
 
 
-def generate_html(locations_data, generated_time):
+def generate_html(locations_data, generated_time, scores=None):
     """Generate the full kid-friendly HTML page."""
     fact = pick_fun_fact(locations_data, generated_time)
     page_date = generated_time.strftime("%Y-%m-%d")
@@ -1169,6 +1245,17 @@ def generate_html(locations_data, generated_time):
     body_class = "xmas" if xmas else ""
     title_icon = "🎄" if xmas else "🌤️"
     fact_label = "🎁 Holiday Fact of the Day!" if xmas else "🧠 Cool Fact of the Day!"
+    if scores:
+        lines = "".join(f'<div class="score-line score-{g["result"]}">{score_line(g)}</div>' for g in scores)
+        top_box_html = f"""<div class="fun-fact sports-box pixel-border">
+            <div class="label">🏆 Boston Sports: Last Night</div>
+            {lines}
+        </div>"""
+    else:
+        top_box_html = f"""<div class="fun-fact pixel-border">
+            <div class="label">{fact_label}</div>
+            <div class="fact-text">{fact}</div>
+        </div>"""
     date_display = generated_time.strftime("%A, %B %d, %Y")
     time_display = generated_time.strftime("%I:%M %p")
     # Inject the Python WMO map into the client JS so the two never diverge.
@@ -1460,6 +1547,11 @@ def generate_html(locations_data, generated_time):
         }}
         .fun-fact .label {{ font-weight: 700; font-size: 1.1em; margin-bottom: 8px; }}
         .fun-fact .fact-text {{ font-size: 1.05em; line-height: 1.8; }}
+        .sports-box .score-line {{
+            background: rgba(255,255,255,0.14); border-radius: 4px; padding: 8px 12px; margin-top: 8px;
+            font-size: 1.15em; line-height: 1.6;
+        }}
+        .sports-box .score-win {{ font-weight: 700; }}
         .stale-banner {{
             background: #fff176; color: #b71c1c; border: 5px solid #f57f17; border-radius: 4px;
             text-align: center; font-weight: 700; font-size: 1.6em; padding: 16px; margin-bottom: 18px;
@@ -1622,10 +1714,7 @@ def generate_html(locations_data, generated_time):
             <div class="updated">Updated at {time_display} ET</div>
         </div>
 
-        <div class="fun-fact pixel-border">
-            <div class="label">{fact_label}</div>
-            <div class="fact-text">{fact}</div>
-        </div>
+        {top_box_html}
 
         {location_cards}
 
@@ -1795,7 +1884,12 @@ def main():
         sys.exit(1)
 
     print("\n🎨 Generating HTML page...", file=sys.stderr)
-    html = generate_html(locations_data, now_est)
+    try:
+        scores = fetch_boston_scores(now_est)
+    except Exception as e:  # never let sports break the weather page
+        print(f"  ⚠ Sports scores skipped: {e}", file=sys.stderr)
+        scores = []
+    html = generate_html(locations_data, now_est, scores=scores)
 
     output_path = os.environ.get("OUTPUT_PATH", "index.html")
     with open(output_path, "w", encoding="utf-8") as f:
